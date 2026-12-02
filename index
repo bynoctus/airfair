@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Orçamento AC">
+<meta name="theme-color" content="#0b2545">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Orçamento AC</title>
+<style>
+  :root { --azul:#0b2545; --bl:#1565ff; --cinza:#eef3fb; --txt:#1b2430; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,system-ui,sans-serif; background:var(--cinza); color:var(--txt);
+         padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0); }
+  header { background:var(--azul); color:#fff; padding:16px; font-weight:700; font-size:18px; }
+  nav { display:flex; background:#fff; }
+  nav button { flex:1; padding:12px; border:0; background:none; font-size:15px; border-bottom:3px solid transparent; }
+  nav button.ativo { border-color:var(--bl); color:var(--bl); font-weight:700; }
+  main { padding:16px; max-width:520px; margin:auto; }
+  section { display:none; } section.ativa { display:block; }
+  .card { background:#fff; border-radius:14px; padding:14px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  label { display:block; font-size:13px; color:#555; margin:8px 0 4px; }
+  input, select { width:100%; padding:11px; border:1px solid #cfd8e6; border-radius:10px; font-size:16px; }
+  .linha { display:flex; gap:8px; align-items:center; }
+  .linha input { flex:1; }
+  .btn { width:100%; padding:14px; border:0; border-radius:12px; background:var(--bl); color:#fff; font-size:16px; font-weight:700; margin-top:10px; }
+  .btn.sec { background:#e3eaf7; color:var(--azul); }
+  .btn.mic { width:auto; padding:11px 14px; margin:0; background:var(--azul); }
+  .item { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #eee; font-size:15px; }
+  .item small { color:#777; display:block; }
+  .del { border:0; background:none; color:#c0392b; font-size:18px; }
+  .total { font-size:22px; font-weight:800; color:var(--bl); text-align:right; margin-top:10px; }
+  .mat { color:#555; font-size:14px; margin-top:6px; }
+  .ajuda { font-size:13px; color:#666; margin:6px 0 0; }
+</style>
+</head>
+<body>
+<header>Orçamento de Ar-condicionado</header>
+<nav>
+  <button class="ativo" data-aba="orc">Orçamento</button>
+  <button data-aba="val">Valores</button>
+</nav>
+
+<main>
+  <!-- ABA ORÇAMENTO -->
+  <section id="orc" class="ativa">
+    <div class="card">
+      <label>Nome do cliente</label>
+      <input id="cliente" placeholder="Ex.: Maria Silva">
+      <label>WhatsApp do cliente (com DDD)</label>
+      <input id="telCliente" type="tel" placeholder="48 99999-9999">
+    </div>
+
+    <div class="card">
+      <label>Adicionar serviço</label>
+      <div class="linha">
+        <input id="texto" placeholder="Ex.: instalação de split 2">
+        <button class="btn mic" id="btnVoz" title="Falar">🎤</button>
+      </div>
+      <p class="ajuda">Digite ou fale o serviço e a quantidade. Ex.: "manutenção dois" ou "instalação de split três".</p>
+      <button class="btn sec" id="btnAdd">Adicionar</button>
+    </div>
+
+    <div class="card">
+      <label>Metros de tubulação</label>
+      <input id="metros" type="number" min="0" placeholder="0" inputmode="decimal">
+      <div id="itens"></div>
+      <div id="materiais"></div>
+      <div class="total" id="total"></div>
+    </div>
+
+    <button class="btn" id="btnEnviar">Gerar PDF e enviar no WhatsApp</button>
+  </section>
+
+  <!-- ABA VALORES -->
+  <section id="val">
+    <div class="card">
+      <label>Nome da sua empresa</label>
+      <input id="empNome">
+      <label>Seu WhatsApp</label>
+      <input id="empTel" type="tel">
+    </div>
+
+    <div class="card">
+      <label>Serviços e preços</label>
+      <div id="listaServicos"></div>
+      <label>Novo serviço</label>
+      <input id="novoNome" placeholder="Nome do serviço">
+      <input id="novoPreco" type="number" placeholder="Preço" style="margin-top:6px" inputmode="decimal">
+      <button class="btn sec" id="btnNovo">Adicionar serviço</button>
+    </div>
+
+    <div class="card">
+      <label>Material (por unidade ou por metro)</label>
+      <label>Tubo de cobre, por metro (R$)</label><input id="mTubo" type="number" inputmode="decimal">
+      <label>Cabo elétrico, por metro (R$)</label><input id="mCabo" type="number" inputmode="decimal">
+      <label>Suporte, por unidade (R$)</label><input id="mSuporte" type="number" inputmode="decimal">
+      <label>Dreno, por unidade (R$)</label><input id="mDreno" type="number" inputmode="decimal">
+    </div>
+
+    <button class="btn" id="btnSalvar">Salvar valores</button>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const KEY = 'orcamento_ac_v1';
+const PADRAO = {
+  empresa: { nome: 'Sua Empresa', telefone: '' },
+  servicos: [
+    { id: 1, nome: 'Instalação de split', preco: 450, instalacao: true },
+    { id: 2, nome: 'Desinstalação de split', preco: 180, instalacao: false },
+    { id: 3, nome: 'Manutenção preventiva', preco: 150, instalacao: false },
+    { id: 4, nome: 'Limpeza química', preco: 250, instalacao: false },
+    { id: 5, nome: 'Carga de gás', preco: 200, instalacao: false },
+  ],
+  material: { tubo: 45, cabo: 12, suporte: 40, dreno: 15 }
+};
+let dados = JSON.parse(localStorage.getItem(KEY)) || structuredClone(PADRAO);
+let orc = { itens: [], metros: 0 };
+
+const brl = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const salvar = () => localStorage.setItem(KEY, JSON.stringify(dados));
+const NUM = { um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10 };
+
+// Abas
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.remove('ativo'));
+  document.querySelectorAll('section').forEach(x => x.classList.remove('ativa'));
+  b.classList.add('ativo'); document.getElementById(b.dataset.aba).classList.add('ativa');
+});
+
+// Interpreta texto (digitado ou falado): descobre serviço e quantidade
+function interpretar(t) {
+  const n = norm(t);
+  let qtd = 1;
+  const m = n.match(/\d+/);
+  if (m) qtd = parseInt(m[0]);
+  else for (const [w, v] of Object.entries(NUM)) if (new RegExp('\\b' + w + '\\b').test(n)) { qtd = v; break; }
+  let melhor = null, score = 0;
+  for (const s of dados.servicos) {
+    const toks = norm(s.nome).split(/\s+/).filter(x => x.length > 3);
+    const sc = toks.filter(k => n.includes(k)).length;
+    if (sc > score) { score = sc; melhor = s; }
+  }
+  return { servico: melhor, qtd };
+}
+
+function adicionarTexto() {
+  const t = document.getElementById('texto').value.trim();
+  if (!t) return;
+  const { servico, qtd } = interpretar(t);
+  if (!servico) { alert('Não encontrei esse serviço. Confira o nome ou cadastre na aba Valores.'); return; }
+  orc.itens.push({ nome: servico.nome, qtd, preco: servico.preco, instalacao: servico.instalacao });
+  document.getElementById('texto').value = '';
+  render();
+}
+document.getElementById('btnAdd').onclick = adicionarTexto;
+
+// Voz (reconhecimento do iOS, em português)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+document.getElementById('btnVoz').onclick = () => {
+  if (!SR) { alert('Voz não disponível aqui. Use o microfone do teclado do iPhone.'); return; }
+  const r = new SR();
+  r.lang = 'pt-BR';
+  r.onresult = e => { document.getElementById('texto').value = e.results[0][0].transcript; adicionarTexto(); };
+  r.start();
+};
+
+// Cálculos
+function totais() {
+  const servicos = orc.itens.reduce((a, i) => a + i.qtd * i.preco, 0);
+  const unidades = orc.itens.filter(i => i.instalacao).reduce((a, i) => a + i.qtd, 0);
+  const mat = [];
+  if (orc.metros > 0) {
+    mat.push([`Tubo de cobre (${orc.metros} m)`, orc.metros * dados.material.tubo]);
+    mat.push([`Cabo elétrico (${orc.metros} m)`, orc.metros * dados.material.cabo]);
+  }
+  if (unidades > 0) {
+    mat.push([`Suporte (${unidades} un.)`, unidades * dados.material.suporte]);
+    mat.push([`Dreno (${unidades} un.)`, unidades * dados.material.dreno]);
+  }
+  const materiais = mat.reduce((a, m) => a + m[1], 0);
+  return { servicos, mat, materiais, total: servicos + materiais };
+}
+
+function render() {
+  document.getElementById('itens').innerHTML = orc.itens.map((i, idx) =>
+    `<div class="item"><div>${i.nome}<small>${i.qtd} × ${brl(i.preco)}</small></div>
+     <div>${brl(i.qtd * i.preco)} <button class="del" onclick="remover(${idx})">✕</button></div></div>`).join('');
+  const t = totais();
+  document.getElementById('materiais').innerHTML = t.mat.length
+    ? '<div class="mat"><b>Material calculado:</b><br>' + t.mat.map(m => `${m[0]}: ${brl(m[1])}`).join('<br>') + '</div>' : '';
+  document.getElementById('total').textContent = 'Total: ' + brl(t.total);
+}
+function remover(i) { orc.itens.splice(i, 1); render(); }
+document.getElementById('metros').oninput = e => { orc.metros = parseFloat(e.target.value) || 0; render(); };
+
+// Aba Valores
+function renderValores() {
+  document.getElementById('empNome').value = dados.empresa.nome;
+  document.getElementById('empTel').value = dados.empresa.telefone;
+  document.getElementById('mTubo').value = dados.material.tubo;
+  document.getElementById('mCabo').value = dados.material.cabo;
+  document.getElementById('mSuporte').value = dados.material.suporte;
+  document.getElementById('mDreno').value = dados.material.dreno;
+  document.getElementById('listaServicos').innerHTML = dados.servicos.map(s =>
+    `<label>${s.nome}</label><input type="number" inputmode="decimal" value="${s.preco}" onchange="mudarPreco(${s.id}, this.value)">`).join('');
+}
+function mudarPreco(id, v) { dados.servicos.find(s => s.id === id).preco = parseFloat(v) || 0; salvar(); }
+document.getElementById('btnNovo').onclick = () => {
+  const nome = document.getElementById('novoNome').value.trim();
+  const preco = parseFloat(document.getElementById('novoPreco').value) || 0;
+  if (!nome) return;
+  dados.servicos.push({ id: Date.now(), nome, preco, instalacao: false });
+  salvar(); renderValores();
+  document.getElementById('novoNome').value = ''; document.getElementById('novoPreco').value = '';
+};
+document.getElementById('btnSalvar').onclick = () => {
+  dados.empresa.nome = document.getElementById('empNome').value.trim() || 'Sua Empresa';
+  dados.empresa.telefone = document.getElementById('empTel').value.trim();
+  dados.material = {
+    tubo: parseFloat(document.getElementById('mTubo').value) || 0,
+    cabo: parseFloat(document.getElementById('mCabo').value) || 0,
+    suporte: parseFloat(document.getElementById('mSuporte').value) || 0,
+    dreno: parseFloat(document.getElementById('mDreno').value) || 0,
+  };
+  salvar(); render(); alert('Valores salvos.');
+};
+
+// PDF
+function gerarPDF() {
+  const { jsPDF } = window.jspdf;
+  const d = new jsPDF();
+  const t = totais();
+  let y = 20;
+  d.setFontSize(18); d.setFont(undefined, 'bold'); d.text(dados.empresa.nome, 15, y); y += 8;
+  d.setFont(undefined, 'normal'); d.setFontSize(10);
+  if (dados.empresa.telefone) { d.text('WhatsApp: ' + dados.empresa.telefone, 15, y); y += 6; }
+  y += 6;
+  d.setFontSize(14); d.text('Orçamento de refrigeração', 15, y); y += 8;
+  d.setFontSize(10);
+  d.text('Cliente: ' + (document.getElementById('cliente').value || '-'), 15, y); y += 6;
+  d.text('Data: ' + new Date().toLocaleDateString('pt-BR'), 15, y); y += 10;
+
+  d.setFont(undefined, 'bold');
+  d.text('Item', 15, y); d.text('Qtd', 120, y, { align: 'right' });
+  d.text('Unit.', 155, y, { align: 'right' }); d.text('Subtotal', 195, y, { align: 'right' });
+  d.setFont(undefined, 'normal'); y += 3; d.line(15, y, 195, y); y += 6;
+
+  const linhaItem = (nome, qtd, unit, sub) => {
+    d.text(nome, 15, y); d.text(String(qtd), 120, y, { align: 'right' });
+    d.text(unit, 155, y, { align: 'right' }); d.text(sub, 195, y, { align: 'right' }); y += 7;
+  };
+  orc.itens.forEach(i => linhaItem(i.nome, i.qtd, brl(i.preco), brl(i.qtd * i.preco)));
+  t.mat.forEach(m => linhaItem(m[0], '', '', brl(m[1])));
+
+  y += 3; d.line(15, y, 195, y); y += 8;
+  d.setFontSize(13); d.setFont(undefined, 'bold');
+  d.text('Total: ' + brl(t.total), 195, y, { align: 'right' });
+  y += 12; d.setFont(undefined, 'normal'); d.setFontSize(9);
+  d.text('Orçamento válido por 7 dias.', 15, y);
+  return d;
+}
+
+// Envio: abre o compartilhar do iOS (escolha WhatsApp); se não houver, baixa e abre o WhatsApp
+document.getElementById('btnEnviar').onclick = async () => {
+  if (!orc.itens.length) { alert('Adicione serviços antes.'); return; }
+  const blob = gerarPDF().output('blob');
+  const file = new File([blob], 'orcamento.pdf', { type: 'application/pdf' });
+  const cliente = document.getElementById('cliente').value.trim();
+  const texto = `Olá${cliente ? ' ' + cliente : ''}! Segue o orçamento de refrigeração. Total: ${brl(totais().total)}. ${dados.empresa.nome}`;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], text: texto });
+      return;
+    }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'orcamento.pdf'; a.click();
+  const numCli = document.getElementById('telCliente').value.replace(/\D/g, '');
+  window.open('https://wa.me/' + (numCli ? '55' + numCli : '') + '?text=' + encodeURIComponent(texto));
+};
+
+// Service worker (permite instalar e abrir offline)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+renderValores();
+render();
+</script>
+</body>
+</html>
